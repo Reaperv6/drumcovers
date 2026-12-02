@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Song Requests | Personal Studio</title>
+    <link rel="stylesheet" href="stylesheet.css">
+</head>
+<body class="request-page">
+    <nav class="site-menu" aria-label="Main navigation">
+        <details>
+            <summary>Menu</summary>
+            <ul>
+                <li><a href="index.html">Home</a></li>
+                <li><a href="request.html" aria-current="page">Request</a></li>
+                <li><a href="drum-covers.html">Drum Covers</a></li>
+                <li><a href="about.html">About</a></li>
+            </ul>
+        </details>
+    </nav>
+
+    <main class="request-content">
+        <header class="request-heading">
+            <h1>SONG REQUESTS</h1>
+            <p>Have a song in mind for a drum cover? Send me your request.</p>
+        </header>
+
+        <section class="request-panel" aria-labelledby="request-form-heading">
+            <h2 id="request-form-heading">Request a song</h2>
+            <form id="request-form">
+                <div class="request-fields">
+                    <label>
+                        Song title
+                        <input id="song-title" name="title" type="text" maxlength="120" required>
+                    </label>
+                    <label>
+                        Artist
+                        <input id="song-artist" name="artist" type="text" maxlength="120" required>
+                    </label>
+                </div>
+                <button type="submit">Send request</button>
+            </form>
+            <p id="request-message" class="request-message" role="status" aria-live="polite"></p>
+        </section>
+    </main>
+
+    <script>
+        const apiUrl = "https://script.google.com/macros/s/AKfycbzqi6YRKAjJzgbazN7txH7unLu1ledVuDZn8Rcz-bUZiVPrOjae5bi0srhEwFEO2C3Q7Q/exec";
+        const requestForm = document.querySelector("#request-form");
+        const requestMessage = document.querySelector("#request-message");
+        let callbackId = 0;
+
+        function callApi(parameters) {
+            return new Promise((resolve, reject) => {
+                const callbackName = `requestApiCallback${Date.now()}${callbackId++}`;
+                const script = document.createElement("script");
+                const url = new URL(apiUrl);
+                let timeout;
+
+                function cleanup() {
+                    window.clearTimeout(timeout);
+                    delete window[callbackName];
+                    script.remove();
+                }
+
+                window[callbackName] = (result) => {
+                    cleanup();
+                    if (result.error) {
+                        reject(new Error(result.error));
+                        return;
+                    }
+                    resolve(result);
+                };
+                url.search = new URLSearchParams({
+                    ...parameters,
+                    callback: callbackName,
+                    cacheBust: String(Date.now())
+                });
+                script.src = url.toString();
+                script.onerror = () => {
+                    cleanup();
+                    reject(new Error("Could not reach the shared requests service."));
+                };
+                timeout = window.setTimeout(() => {
+                    cleanup();
+                    reject(new Error("The shared requests service took too long to respond."));
+                }, 15000);
+                document.head.append(script);
+            });
+        }
+
+        function isApiConfigured() {
+            return apiUrl.startsWith("https://script.google.com/macros/s/") &&
+                apiUrl.endsWith("/exec");
+        }
+
+        requestForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            if (!isApiConfigured()) {
+                requestMessage.textContent = "Song requests are not configured yet. Set the Apps Script URL in request.html.";
+                return;
+            }
+
+            const formData = new FormData(requestForm);
+            const submitButton = requestForm.querySelector('button[type="submit"]');
+            submitButton.disabled = true;
+            requestMessage.textContent = "Sending request...";
+            try {
+                await callApi({
+                    action: "add",
+                    title: formData.get("title").trim(),
+                    artist: formData.get("artist").trim()
+                });
+                requestForm.reset();
+                document.querySelector("#song-title").focus();
+                requestMessage.textContent = "Your song request was emailed. Thanks!";
+            } catch (error) {
+                requestMessage.textContent = `Could not send your request: ${error.message}`;
+            } finally {
+                submitButton.disabled = false;
+            }
+        });
+
+        if (!isApiConfigured()) {
+            requestForm.querySelector('button[type="submit"]').disabled = true;
+            requestMessage.textContent = "Set up email delivery by deploying Code.gs as a web app and adding its URL to request.html.";
+        }
+    </script>
+</body>
+</html>
